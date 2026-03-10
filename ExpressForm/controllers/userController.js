@@ -1,6 +1,7 @@
 const bcrypt = require("bcrypt");
 const User = require("../models/User");
 const validator = require("validator");
+const jwt = require("jsonwebtoken");
 
 // signup api
 const signup = async (req, res) => {
@@ -8,26 +9,14 @@ const signup = async (req, res) => {
     try {
         const { name, username, bio, email, password } = req.body;
     
-        const exists = await User.findOne({email});
-        if(exists){
-            return res.json({ success: false, message: "User already exists." });
-        }
+        const existingUser = await User.findOne({
+            $or: [{ email }, { username }]
+        });
 
-        const usernameAlreadyExists = await User.findOne({username});
-        if(usernameAlreadyExists){
-            return res.json({ success: false, message: "username already exists"});
-        }
-    
-        if(!username || !password || !email || !bio){
-            return res.json({success: false, message: "Missing Details!"})
-        }
-    
-        if(!validator.isEmail(email)){
-            return res.json({ success: false, message: "Please Enter a valid Email."})
-        }
-    
-        if(!validator.isStrongPassword(password)){
-            return res.json({ success: false, message: "Please Enter a strong password."}) // minLength:8, minUpperCase:1, minLowerCase:1
+        if (existingUser) {
+            return res.status(400).json({
+                message: "User already exists"
+            });
         }
     
         const salt = await bcrypt.genSalt(10);
@@ -43,9 +32,9 @@ const signup = async (req, res) => {
     
         const savedUser = await newUser.save();
     
-        res.json({ message: "User added successfully", data: { name: savedUser.name, username: savedUser.username, bio: savedUser.bio, email: savedUser.email }});
+        res.json({ message: "User added successfully", data: savedUser});
     } catch (error) {
-        res.status(400).json({ success: false, message: "Error: " + error.message });
+        res.status(400).json({ success: false, message: error.message });
     }
 
 }
@@ -71,14 +60,31 @@ const login = async (req, res) => {
             return res.json({ success: false, message: "Incorrect Password" });
         }
 
-        res.json({ success: true, message: "Login successfully", data: { name: user.name, username: user.username, bio: user.bio, email: user.email } });
+        const token = jwt.sign({id: user._id}, "secretkey", {expiresIn: '1h'});
+
+        res.json({ success: true, message: "Login successfully", token });
 
     } catch (error) {
-        res.status(400).json({ success: false, message: "Error: " + error.message });
+        res.status(400).json({ success: false, message: error.message });
+    }
+}
+
+const userProfile = async (req, res) => {
+    try {
+        const userId = req.userId;
+
+        const user = await User.findById(userId);
+
+        if(user){
+            return res.json(user);
+        }
+    } catch (error) {
+        res.json({success: false, message: error.message})
     }
 }
 
 module.exports = {
     signup,
     login,
+    userProfile
 }
